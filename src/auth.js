@@ -5,6 +5,7 @@ const googleKeys = createRemoteJWKSet(
 const now = () => Math.floor(Date.now() / 1000);
 const random = () => crypto.randomUUID() + crypto.randomUUID();
 const DOMAIN = "mrandmrsjian.com";
+export const SESSION_AGE = 30 * 24 * 60 * 60;
 export const isDev = (request, env) =>
   env.DEV_AUTH === "true" &&
   ["localhost", "127.0.0.1", "[::1]"].includes(new URL(request.url).hostname);
@@ -51,7 +52,7 @@ export async function initUser(db, u) {
     db.prepare("INSERT OR IGNORE INTO revisions(user_id) VALUES(?)").bind(u.id),
   ]);
 }
-export async function currentUser(request, env) {
+export async function currentUser(request, env, responseHeaders = new Headers()) {
   if (isDev(request, env)) {
     const u = {
       id: "local-development",
@@ -63,11 +64,19 @@ export async function currentUser(request, env) {
   }
   const token = readCookie(request, "session");
   if (!token) return null;
-  return env.DB.prepare(
-    "SELECT u.id,u.email,u.name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>?",
+  const timestamp = now();
+  const session = await env.DB.prepare(
+    "UPDATE sessions SET expires_at=MAX(expires_at,?) WHERE id=? AND expires_at>? RETURNING user_id",
   )
-    .bind(await hash(token), now())
+    .bind(timestamp + SESSION_AGE, await hash(token), timestamp)
     .first();
+  if (!session) return null;
+  const user = await env.DB.prepare("SELECT id,email,name FROM users WHERE id=?")
+    .bind(session.user_id)
+    .first();
+  if (user)
+    responseHeaders.append("Set-Cookie", cookie(request, "session", token, SESSION_AGE));
+  return user;
 }
 export function claimsUser(p, nonce) {
   if (
@@ -221,9 +230,9 @@ export function createAuth(deps = { verifyIdToken, exchangeCode }) {
     await env.DB.prepare(
       "INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,?)",
     )
-      .bind(await hash(token), u.id, now() + 28800)
+      .bind(await hash(token), u.id, now() + SESSION_AGE)
       .run();
-    return redirect("/", [clear, cookie(request, "session", token, 28800)]);
+    return redirect("/", [clear, cookie(request, "session", token, SESSION_AGE)]);
   };
 }
 export const authRoute = createAuth();

@@ -7,6 +7,7 @@ import {
   hash,
   claimsUser,
   isDev,
+  SESSION_AGE,
 } from "../src/auth.js";
 test("Google redirect protocol, D1 sessions and local-only bypass", async (t) => {
   const mf = new Miniflare(
@@ -104,6 +105,7 @@ test("Google redirect protocol, D1 sessions and local-only bypass", async (t) =>
           .getSetCookie()
           .find((c) => c.startsWith("__Host-kinfolio_session="));
         assert.ok(raw);
+        assert.match(raw, /Max-Age=2592000/);
         const c = raw.split(";")[0],
           token = c.slice(c.indexOf("=") + 1),
           saved = await db
@@ -111,11 +113,26 @@ test("Google redirect protocol, D1 sessions and local-only bypass", async (t) =>
             .bind(await hash(token))
             .first();
         assert.ok(saved);
+        assert.ok(Math.abs(saved.expires_at - Math.floor(Date.now() / 1000) - SESSION_AGE) <= 5);
         assert.notEqual(saved.id, token);
         const authenticated = new Request(origin + "/api/state", {
           headers: { Cookie: c },
         });
         assert.equal((await currentUser(authenticated, env)).id, subject);
+        // A retained cookie from a previous browser session renews both D1 and the cookie.
+        await db.prepare("UPDATE sessions SET expires_at=? WHERE id=?")
+          .bind(Math.floor(Date.now() / 1000) + 60, saved.id).run();
+        const renewalHeaders = new Headers();
+        assert.equal((await currentUser(new Request(origin + "/api/state", {
+          headers: { Cookie: c },
+        }), env, renewalHeaders)).id, subject);
+        const renewedCookie = renewalHeaders.get("Set-Cookie");
+        assert.ok(renewedCookie.startsWith(c + ";"));
+        for (const attribute of ["Max-Age=2592000", "HttpOnly", "Secure", "SameSite=Lax", "Path=/"])
+          assert.ok(renewedCookie.includes(attribute));
+        const renewed = await db.prepare("SELECT expires_at FROM sessions WHERE id=?")
+          .bind(saved.id).first();
+        assert.ok(Math.abs(renewed.expires_at - Math.floor(Date.now() / 1000) - SESSION_AGE) <= 5);
         const replay = await route(callback, env);
         assert.match(replay.headers.get("Location"), /auth_error=state/);
         assert.equal(exchanges, 1);
@@ -136,6 +153,7 @@ test("Google redirect protocol, D1 sessions and local-only bypass", async (t) =>
           env,
         );
         assert.equal(logout.status, 200);
+        assert.match(logout.headers.get("Set-Cookie"), /Max-Age=0/);
         assert.equal(await currentUser(authenticated, env), null);
       },
     );
@@ -204,16 +222,22 @@ test("Google redirect protocol, D1 sessions and local-only bypass", async (t) =>
         .prepare("INSERT INTO sessions VALUES(?,?,?)")
         .bind(await hash("expired"), "google-user", 0)
         .run();
-      for (const token of ["expired", "forged", "old.jwt.token"])
+      for (const token of ["expired", "forged", "old.jwt.token"]) {
+        const headers = new Headers();
         assert.equal(
           await currentUser(
             new Request(origin, {
               headers: { Cookie: "__Host-kinfolio_session=" + token },
             }),
             env,
+            headers,
           ),
           null,
         );
+        assert.equal(headers.get("Set-Cookie"), null);
+      }
+      assert.equal((await db.prepare("SELECT expires_at FROM sessions WHERE id=?")
+        .bind(await hash("expired")).first()).expires_at, 0);
     });
     await t.test(
       "local bypass needs both explicit flag and loopback host",

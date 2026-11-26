@@ -79,7 +79,7 @@ npx wrangler secret put FINNHUB_API_KEY
 5. 此流程不載入 Google 前端 SDK，不需要設定 Authorized JavaScript origins。只做本機預覽不必在 Google Console 增加 localhost。
 6. 若要本機測試真正 Google 登入，另加入 `http://localhost:8787/auth/google/callback`，在 `.dev.vars` 設定 `DEV_AUTH=false`、`APP_URL=http://localhost:8787` 及 Google 用戶端憑證。
 
-Cookie 只保存安全隨機憑證，D1 只保存其 SHA-256 雜湊，8 小時到期。Cookie 使用 HttpOnly、SameSite=Lax，HTTPS 下採 Secure 與 `__Host-` 前綴。登出立即刪除 D1 工作階段，舊 Cookie 即使被保留也無法再次使用。OAuth state 同樣只存雜湊，10 分鐘內有效，回呼取出時即刪除，不能重用。
+Cookie 只保存安全隨機憑證，D1 只保存其 SHA-256 雜湊，有效期限為 30 天；每次通過驗證的網站 API 請求都會將 D1 工作階段與 Cookie 續期至接下來 30 天。Cookie 設有持久化 Max-Age，同一瀏覽器保留 Cookie 時，關閉瀏覽器或重開電腦後仍可繼續使用；連續 30 天未使用則需重新登入。Cookie 使用 HttpOnly、SameSite=Lax，HTTPS 下採 Secure 與 `__Host-` 前綴。登出立即刪除 D1 工作階段，舊 Cookie 即使被保留也無法再次使用。OAuth state 同樣只存雜湊，10 分鐘內有效，回呼取出時即刪除，不能重用。
 
 本機免驗證必須同時具備 `DEV_AUTH=true` 和 loopback hostname；正式網域不接受免驗證模式。測試成員沿用 `local-development` ID，因此既有本機資料的歸屬保持不變。
 

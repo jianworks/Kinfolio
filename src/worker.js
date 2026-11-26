@@ -90,7 +90,7 @@ function eventStatement(db, u, e) {
       e.estimateId || null,
     );
 }
-async function api(request, env) {
+async function api(request, env, responseHeaders) {
   const url = new URL(request.url),
     path = url.pathname,
     db = env.DB;
@@ -104,7 +104,7 @@ async function api(request, env) {
     if (Number(request.headers.get("Content-Length")) > 65536)
       return json({ error: "資料太大" }, 413);
   }
-  const actor = await currentUser(request, env);
+  const actor = await currentUser(request, env, responseHeaders);
   if (!actor) return json({ error: "請先登入" }, 401);
   const u = await familyDataUser(request, env, actor);
   const fullData = await data(db, u);
@@ -399,6 +399,7 @@ async function api(request, env) {
 export default {
   async fetch(request, env) {
     let response;
+    const sessionHeaders = new Headers();
     try {
       const path = new URL(request.url).pathname;
       if (path === "/api/integrations/futures-equity")
@@ -411,7 +412,7 @@ export default {
         response = await authRoute(request, env);
       else
         response = path.startsWith("/api/")
-          ? await api(request, env)
+          ? await api(request, env, sessionHeaders)
           : await env.ASSETS.fetch(request);
     } catch (e) {
       if (e.message === "FAMILY_DATA_OWNER_UNAVAILABLE")
@@ -437,6 +438,7 @@ export default {
       }
     }
     const h = new Headers(response.headers);
+    for (const value of sessionHeaders.getSetCookie()) h.append("Set-Cookie", value);
     h.set("X-Content-Type-Options", "nosniff");
     if (!h.has("Referrer-Policy")) h.set("Referrer-Policy", "same-origin");
     h.set("X-Frame-Options", "DENY");
