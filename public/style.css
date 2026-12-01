@@ -570,6 +570,17 @@ p {
 .down {
   color: #287e62;
 }
+.return-simple {
+  color: var(--muted, #819085);
+}
+.return-xirr {
+  color: var(--accent, #205747);
+  font-weight: 600;
+}
+.return-local {
+  color: var(--secondary, #78986b);
+  font-weight: 600;
+}
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1.75fr) minmax(260px, 1fr);
@@ -1324,6 +1335,15 @@ dialog.transfer-dialog {
   font-size: 22px;
   color: var(--green);
   margin-top: 8px;
+}
+.detail-summary strong.up {
+  color: #c0392b;
+}
+.detail-summary strong.down {
+  color: #287e62;
+}
+.detail-summary strong.return-xirr {
+  color: var(--accent, #205747);
 }
 dialog.large {
   width: min(940px, 96vw);
