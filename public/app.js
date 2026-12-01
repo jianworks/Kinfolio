@@ -382,7 +382,7 @@ function stats() {
     {
       label: "累計投資損益",
       value: t.profit,
-      foot: `<span class="return-simple">簡單 ${returnLabel(t.profit, t.cost)}</span> · <span class="return-xirr">年化 ${xirrLabel(xirr)}</span>`,
+      foot: `<span class="return-simple">簡單 ${returnLabel(t.profit, t.cost)}</span> · <span class="return-xirr ${xirr.rate === null ? "" : amountClass(xirr.rate)}">年化 ${xirrLabel(xirr)}</span>`,
       icon: "arrow",
     },
     {
@@ -534,7 +534,7 @@ function holdersOverview() {
           : dates.length
             ? "最近記錄 " + dates.at(-1)
             : "尚無資產記錄"
-      }</span></header><div class="owner-value"><span>資產總值</span><strong><small>NT$</small>${fmt(t.value)}</strong></div>${annualProfitSummary(t.value, h.id)}<dl class="owner-metrics"><div><dt>累計投入本金</dt><dd>NT$ ${fmt(t.cost)}</dd></div><div><dt>累計投資損益</dt><dd class="${amountClass(t.profit)}">${t.profit >= 0 ? "+" : ""}NT$ ${fmt(t.profit)}</dd><small><span class="return-simple">簡單 ${returnLabel(t.profit, t.cost)}</span> · <span class="return-xirr">年化 ${xirrLabel(xirr)}</span></small></div><div><dt>貸款餘額</dt><dd>NT$ ${fmt(t.debt)}</dd></div><div><dt>淨資產</dt><dd>NT$ ${fmt(t.net)}</dd></div></dl><section class="owner-goals" aria-label="${esc(h.name)}的資產目標"><h3>資產目標</h3>${
+      }</span></header><div class="owner-value"><span>資產總值</span><strong><small>NT$</small>${fmt(t.value)}</strong></div>${annualProfitSummary(t.value, h.id)}<dl class="owner-metrics"><div><dt>累計投入本金</dt><dd>NT$ ${fmt(t.cost)}</dd></div><div><dt>累計投資損益</dt><dd class="${amountClass(t.profit)}">${t.profit >= 0 ? "+" : ""}NT$ ${fmt(t.profit)}</dd><small><span class="return-simple">簡單 ${returnLabel(t.profit, t.cost)}</span> · <span class="return-xirr ${xirr.rate === null ? "" : amountClass(xirr.rate)}">年化 ${xirrLabel(xirr)}</span></small></div><div><dt>貸款餘額</dt><dd>NT$ ${fmt(t.debt)}</dd></div><div><dt>淨資產</dt><dd>NT$ ${fmt(t.net)}</dd></div></dl><section class="owner-goals" aria-label="${esc(h.name)}的資產目標"><h3>資產目標</h3>${
         goals.length
           ? `<div class="goal-list">${goals
               .map((g) => {
@@ -1002,7 +1002,7 @@ function detail(id) {
       .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   modal.classList.add("large");
   $("#modal-content").innerHTML =
-    `<div class="modal-head"><h2>${esc(a.name)}</h2><button class="modal-close" data-close aria-label="關閉">×</button></div><div class="modal-body"><p class="subtitle">${esc(holderName(a.holder_id))} · ${a.currency} · 截至 ${asOf}</p><div class="detail-summary"><div>投入本金<strong>${fmt(a.cost, a.currency === "USD" ? 2 : 0)}</strong></div><div>已儲存帳戶價值<strong>${fmt(a.value, a.currency === "USD" ? 2 : 0)}</strong></div><div>累計台幣投入本金<strong>${fmt(a.costTwd)}</strong></div><div>已儲存估值損益<strong class="${amountClass(a.valueTwd - a.costTwd)}">${fmt(a.valueTwd - a.costTwd)}</strong><small class="return-simple">簡單 ${returnLabel(a.valueTwd - a.costTwd, a.cost > 0 ? a.costTwd : 0)}</small></div><div>年化報酬率 (XIRR)<strong class="return-xirr">${xirrLabel(twdXirr)}</strong><small>${localXirr ? `<span class="return-local">原幣 ${xirrLabel(localXirr)}</span> · ` : ""}${live?.complete ? "含目前估算" : "依已儲存估值"}</small></div></div>${
+    `<div class="modal-head"><h2>${esc(a.name)}</h2><button class="modal-close" data-close aria-label="關閉">×</button></div><div class="modal-body"><p class="subtitle">${esc(holderName(a.holder_id))} · ${a.currency} · 截至 ${asOf}</p><div class="detail-summary"><div>投入本金<strong>${fmt(a.cost, a.currency === "USD" ? 2 : 0)}</strong></div><div>已儲存帳戶價值<strong>${fmt(a.value, a.currency === "USD" ? 2 : 0)}</strong></div><div>累計台幣投入本金<strong>${fmt(a.costTwd)}</strong></div><div>已儲存估值損益<strong class="${amountClass(a.valueTwd - a.costTwd)}">${fmt(a.valueTwd - a.costTwd)}</strong><small class="return-simple">簡單 ${returnLabel(a.valueTwd - a.costTwd, a.cost > 0 ? a.costTwd : 0)}</small></div><div>年化報酬率 (XIRR)<strong class="return-xirr ${twdXirr.rate === null ? "" : amountClass(twdXirr.rate)}">${xirrLabel(twdXirr)}</strong><small>${localXirr ? `<span class="return-local ${localXirr.rate === null ? "" : amountClass(localXirr.rate)}">原幣 ${xirrLabel(localXirr)}</span> · ` : ""}${live?.complete ? "含目前估算" : "依已儲存估值"}</small></div></div>${
       asOf === today()
         ? futuresPanel(a) + portfolioPanel(
             a,

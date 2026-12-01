@@ -574,12 +574,8 @@ p {
   color: var(--muted, #819085);
   font-weight: 600;
 }
-.return-xirr {
-  color: var(--accent, #205747);
-  font-weight: 600;
-}
+.return-xirr,
 .return-local {
-  color: var(--secondary, #78986b);
   font-weight: 600;
 }
 .grid {
@@ -1342,9 +1338,6 @@ dialog.transfer-dialog {
 }
 .detail-summary strong.down {
   color: #287e62;
-}
-.detail-summary strong.return-xirr {
-  color: var(--accent, #205747);
 }
 dialog.large {
   width: min(940px, 96vw);
