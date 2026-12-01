@@ -6,7 +6,16 @@ import {
   acceptEstimate,
   estimateNeedsRefresh,
 } from "./estimate-state.js";
-import { accountState, toTwd, today, FX, simpleReturn, annualProfit } from "./domain.js";
+import {
+  accountState,
+  toTwd,
+  today,
+  FX,
+  simpleReturn,
+  annualProfit,
+  accountXirr,
+  holderXirr,
+} from "./domain.js";
 import {
   portfolioEligible,
   portfolioPanel,
@@ -147,6 +156,12 @@ const returnLabel = (profit, principal) => {
   const percent = simpleReturn(profit, principal);
   return percent === null ? "—（本金非正數）" : pct(percent);
 };
+const xirrLabel = (result) =>
+  result.rate !== null
+    ? pct(result.rate)
+    : result.status === "insufficient_days"
+      ? "—（未滿 30 天）"
+      : "—";
 const colors = ["#34664e", "#88a67a", "#bdcda8", "#dfcf9a"];
 const types = ["股票", "期貨", "美股", "未上市公司"];
 const kindNames = {
@@ -348,6 +363,8 @@ function annualProfitSummary(value, h = holder) {
 }
 function stats() {
   const t = totals();
+  const liveMap = new Map(accountsAt().map((a) => [a.id, a]));
+  const xirr = holderXirr(state.accounts, state.events, asOf, holder, liveMap);
   return `<div class="stats">${[
     {
       label: "資產總值",
@@ -365,7 +382,7 @@ function stats() {
     {
       label: "累計投資損益",
       value: t.profit,
-      foot: returnLabel(t.profit, t.cost) + (t.cost > 0 ? " 簡單報酬率" : ""),
+      foot: `${returnLabel(t.profit, t.cost)}${t.cost > 0 ? " 簡單" : ""} · 年化 ${xirrLabel(xirr)}`,
       icon: "arrow",
     },
     {
@@ -495,6 +512,13 @@ function holdersOverview() {
     .map((h) => {
       const t = totals(asOf, h.id),
         accounts = accountsAt(asOf, h.id),
+        xirr = holderXirr(
+          state.accounts,
+          state.events,
+          asOf,
+          h.id,
+          new Map(accounts.map((a) => [a.id, a])),
+        ),
         loans = loansAt(asOf, h.id).filter((l) => l.lastDate);
       const dates = [...accounts, ...loans].map((a) => a.lastDate).sort();
       const goals = state.goals.filter((g) => g.holder_id === h.id).sort((a, b) => a.date.localeCompare(b.date));
@@ -510,7 +534,7 @@ function holdersOverview() {
           : dates.length
             ? "最近記錄 " + dates.at(-1)
             : "尚無資產記錄"
-      }</span></header><div class="owner-value"><span>資產總值</span><strong><small>NT$</small>${fmt(t.value)}</strong></div>${annualProfitSummary(t.value, h.id)}<dl class="owner-metrics"><div><dt>累計投入本金</dt><dd>NT$ ${fmt(t.cost)}</dd></div><div><dt>累計投資損益</dt><dd class="${amountClass(t.profit)}">${t.profit >= 0 ? "+" : ""}NT$ ${fmt(t.profit)}</dd><small>${returnLabel(t.profit, t.cost)}</small></div><div><dt>貸款餘額</dt><dd>NT$ ${fmt(t.debt)}</dd></div><div><dt>淨資產</dt><dd>NT$ ${fmt(t.net)}</dd></div></dl><section class="owner-goals" aria-label="${esc(h.name)}的資產目標"><h3>資產目標</h3>${
+      }</span></header><div class="owner-value"><span>資產總值</span><strong><small>NT$</small>${fmt(t.value)}</strong></div>${annualProfitSummary(t.value, h.id)}<dl class="owner-metrics"><div><dt>累計投入本金</dt><dd>NT$ ${fmt(t.cost)}</dd></div><div><dt>累計投資損益</dt><dd class="${amountClass(t.profit)}">${t.profit >= 0 ? "+" : ""}NT$ ${fmt(t.profit)}</dd><small>${returnLabel(t.profit, t.cost)}${t.cost > 0 ? " 簡單" : ""} · 年化 ${xirrLabel(xirr)}</small></div><div><dt>貸款餘額</dt><dd>NT$ ${fmt(t.debt)}</dd></div><div><dt>淨資產</dt><dd>NT$ ${fmt(t.net)}</dd></div></dl><section class="owner-goals" aria-label="${esc(h.name)}的資產目標"><h3>資產目標</h3>${
         goals.length
           ? `<div class="goal-list">${goals
               .map((g) => {
@@ -964,12 +988,21 @@ function detail(id) {
       state.events,
       asOf,
     ),
+    live = asOf === today() ? liveEstimates.get(id) : null,
+    xirrState = live?.complete
+      ? { ...a, value: live.total, valueTwd: live.totalTwd, rate: live.rate }
+      : a,
+    twdXirr = accountXirr(a, state.events, asOf, xirrState, { currency: "TWD" }),
+    localXirr =
+      a.currency === "TWD"
+        ? null
+        : accountXirr(a, state.events, asOf, xirrState, { currency: a.currency }),
     events = state.events
       .filter((e) => e.account_id === id && e.date <= asOf)
       .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   modal.classList.add("large");
   $("#modal-content").innerHTML =
-    `<div class="modal-head"><h2>${esc(a.name)}</h2><button class="modal-close" data-close aria-label="關閉">×</button></div><div class="modal-body"><p class="subtitle">${esc(holderName(a.holder_id))} · ${a.currency} · 截至 ${asOf}</p><div class="detail-summary"><div>投入本金<strong>${fmt(a.cost, a.currency === "USD" ? 2 : 0)}</strong></div><div>已儲存帳戶價值<strong>${fmt(a.value, a.currency === "USD" ? 2 : 0)}</strong></div><div>累計台幣投入本金<strong>${fmt(a.costTwd)}</strong></div><div>已儲存估值損益<strong class="${amountClass(a.valueTwd - a.costTwd)}">${fmt(a.valueTwd - a.costTwd)}</strong><small>${returnLabel(a.valueTwd - a.costTwd, a.cost > 0 ? a.costTwd : 0)}</small></div></div>${
+    `<div class="modal-head"><h2>${esc(a.name)}</h2><button class="modal-close" data-close aria-label="關閉">×</button></div><div class="modal-body"><p class="subtitle">${esc(holderName(a.holder_id))} · ${a.currency} · 截至 ${asOf}</p><div class="detail-summary"><div>投入本金<strong>${fmt(a.cost, a.currency === "USD" ? 2 : 0)}</strong></div><div>已儲存帳戶價值<strong>${fmt(a.value, a.currency === "USD" ? 2 : 0)}</strong></div><div>累計台幣投入本金<strong>${fmt(a.costTwd)}</strong></div><div>已儲存估值損益<strong class="${amountClass(a.valueTwd - a.costTwd)}">${fmt(a.valueTwd - a.costTwd)}</strong><small>${returnLabel(a.valueTwd - a.costTwd, a.cost > 0 ? a.costTwd : 0)}</small></div><div>年化報酬率 (XIRR)<strong class="${twdXirr.rate === null ? "" : amountClass(twdXirr.rate)}">${xirrLabel(twdXirr)}</strong><small>${localXirr ? `原幣 ${xirrLabel(localXirr)} · ` : ""}${live?.complete ? "含目前估算" : "依已儲存估值"}</small></div></div>${
       asOf === today()
         ? futuresPanel(a) + portfolioPanel(
             a,

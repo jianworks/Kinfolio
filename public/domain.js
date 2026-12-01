@@ -181,3 +181,145 @@ export function annualProfit(accounts, events, asOf, currentValue, holder = "all
       accountState(a, events, baseline.date).costTwd, 0);
   return { ...baseline, netPrincipal, profit: currentValue - baseline.value - netPrincipal };
 }
+
+function dayNumber(isoDate) {
+  return Date.parse(`${isoDate}T00:00:00Z`) / 86400000;
+}
+
+/**
+ * Compute annualized internal rate of return (XIRR, as percentage e.g. 12.5 for 12.5%)
+ * from dated cashflows where negative = money invested and positive = money withdrawn/terminal value.
+ */
+export function xirrResult(cashflows, { minDays = 30 } = {}) {
+  const byDate = new Map();
+  for (const cf of cashflows) {
+    if (!cf || !cf.date || !Number.isFinite(cf.amount) || cf.amount === 0) continue;
+    byDate.set(cf.date, (byDate.get(cf.date) || 0) + cf.amount);
+  }
+  const flows = [...byDate.entries()]
+    .filter(([, amount]) => amount !== 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([d, amount]) => ({ day: dayNumber(d), amount }));
+
+  if (flows.length < 2) return { rate: null, status: "no_data", days: 0 };
+  const hasNeg = flows.some((f) => f.amount < 0);
+  const hasPos = flows.some((f) => f.amount > 0);
+  if (!hasNeg || !hasPos) return { rate: null, status: "no_data", days: 0 };
+
+  const d0 = flows[0].day;
+  const days = Math.round(flows[flows.length - 1].day - d0);
+  if (days < minDays) return { rate: null, status: "insufficient_days", days };
+
+  const terms = flows.map((f) => ({ t: (f.day - d0) / 365, amount: f.amount }));
+  const scale = Math.max(1, ...terms.map((x) => Math.abs(x.amount)));
+  const npv = (r) => {
+    const base = 1 + r;
+    if (base <= 0) return Number.NaN;
+    let sum = 0;
+    for (const { t, amount } of terms) sum += amount / Math.pow(base, t);
+    return sum;
+  };
+  const dnpv = (r) => {
+    const base = 1 + r;
+    if (base <= 0) return Number.NaN;
+    let sum = 0;
+    for (const { t, amount } of terms) {
+      if (t !== 0) sum += (-t * amount) / Math.pow(base, t + 1);
+    }
+    return sum;
+  };
+
+  for (const guess of [0.1, 0, 0.5, -0.2, -0.5, 1]) {
+    let r = guess;
+    for (let i = 0; i < 60; i++) {
+      const f = npv(r);
+      if (!Number.isFinite(f)) break;
+      if (Math.abs(f) <= 1e-7 * scale) return { rate: r * 100, status: "ok", days };
+      const df = dnpv(r);
+      if (!Number.isFinite(df) || Math.abs(df) < 1e-12) break;
+      const next = r - f / df;
+      if (!Number.isFinite(next) || next <= -0.999999 || next > 1000) break;
+      if (Math.abs(next - r) < 1e-9 && Math.abs(npv(next)) <= 1e-5 * scale)
+        return { rate: next * 100, status: "ok", days };
+      r = next;
+    }
+  }
+
+  const grid = [-0.99, -0.95, -0.9, -0.8, -0.6, -0.4, -0.2, -0.1, 0, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 25, 100];
+  for (let i = 0; i < grid.length - 1; i++) {
+    let lo = grid[i], hi = grid[i + 1];
+    let flo = npv(lo), fhi = npv(hi);
+    if (!Number.isFinite(flo) || !Number.isFinite(fhi)) continue;
+    if (Math.abs(flo) <= 1e-6 * scale) return { rate: lo * 100, status: "ok", days };
+    if (flo * fhi > 0) continue;
+    for (let iter = 0; iter < 80; iter++) {
+      const mid = (lo + hi) / 2;
+      const fmid = npv(mid);
+      if (!Number.isFinite(fmid)) break;
+      if (Math.abs(fmid) <= 1e-7 * scale || hi - lo < 1e-9) {
+        if (Math.abs(fmid) <= 1e-3 * scale) return { rate: mid * 100, status: "ok", days };
+        break;
+      }
+      if (flo * fmid <= 0) {
+        hi = mid;
+        fhi = fmid;
+      } else {
+        lo = mid;
+        flo = fmid;
+      }
+    }
+  }
+
+  return { rate: null, status: "unconverged", days };
+}
+
+function eventCashflows(accountEvents, asOf, currency = "TWD") {
+  const flows = [];
+  for (const e of accountEvents) {
+    if (e.date > asOf) continue;
+    if (e.kind === "valuation") continue;
+    // opening, deposit, transfer_in have amount >= 0 (cash into account => negative investor flow);
+    // withdrawal, transfer_out have amount < 0 (cash out of account => positive investor flow).
+    const amount = currency === "TWD" ? toTwd(e.amount, e.rate) : e.amount;
+    if (amount !== 0) flows.push({ date: e.date, amount: -amount });
+  }
+  return flows;
+}
+
+/**
+ * Compute XIRR for a single account up to `asOf` using either TWD or the account's native currency.
+ */
+export function accountXirr(account, events, asOf = "9999-12-31", currentState = null, { currency = "TWD", minDays = 30 } = {}) {
+  const accountEvents = [...events]
+    .filter((e) => e.account_id === account.id && e.date <= asOf)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  if (!accountEvents.length) return { rate: null, status: "no_data", days: 0 };
+
+  const flows = eventCashflows(accountEvents, asOf, currency);
+  const state = currentState ?? accountState(account, events, asOf);
+  const terminal = currency === "TWD" ? state.valueTwd : state.value;
+  if (terminal > 0) flows.push({ date: asOf, amount: terminal });
+  return xirrResult(flows, { minDays });
+}
+
+/**
+ * Compute TWD XIRR across all accounts for a holder (or specified accounts) up to `asOf`.
+ */
+export function holderXirr(accounts, events, asOf = "9999-12-31", holder = "all", liveStates = null, { minDays = 30 } = {}) {
+  const selected = accounts.filter((a) => holder === "all" || a.holder_id === holder);
+  if (!selected.length) return { rate: null, status: "no_data", days: 0 };
+
+  const flows = [];
+  let terminal = 0;
+  for (const account of selected) {
+    const accountEvents = events
+      .filter((e) => e.account_id === account.id && e.date <= asOf)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+    if (!accountEvents.length) continue;
+    flows.push(...eventCashflows(accountEvents, asOf, "TWD"));
+    const state = liveStates?.get(account.id) ?? accountState(account, events, asOf);
+    terminal += state.valueTwd;
+  }
+  if (terminal > 0) flows.push({ date: asOf, amount: terminal });
+  return xirrResult(flows, { minDays });
+}
