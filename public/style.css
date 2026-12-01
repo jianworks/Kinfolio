@@ -572,6 +572,7 @@ p {
 }
 .return-simple {
   color: var(--muted, #819085);
+  font-weight: 600;
 }
 .return-xirr {
   color: var(--accent, #205747);
